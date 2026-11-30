@@ -50,7 +50,7 @@ def validate(capability: caps.Capability, args: Mapping[str, Any], nodes: Mappin
         if spec.type == "string":
             if not isinstance(value, str) or not value or len(value) > MAX_STRING:
                 raise InvalidRequest(f"{name} must be a non-empty string up to {MAX_STRING} characters")
-            if spec.pattern and not re.match(spec.pattern, value):
+            if spec.pattern and not re.fullmatch(spec.pattern, value):
                 raise InvalidRequest(f"{name} does not match the required format")
             if spec.enum and value not in spec.enum:
                 raise InvalidRequest(f"{name} is not one of the allowed values")

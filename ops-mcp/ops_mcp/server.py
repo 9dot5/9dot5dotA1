@@ -10,7 +10,7 @@ import sys
 from typing import Any, Dict, Optional
 
 from . import capabilities as caps
-from .errors import OpsError
+from .errors import InvalidRequest, OpsError
 from .gateway import Gateway
 
 PROTOCOL_VERSION = "2024-11-05"
@@ -54,6 +54,8 @@ class McpServer:
         self._client_id = client_id
 
     def handle(self, message: Dict) -> Optional[Dict]:
+        if not isinstance(message, dict):
+            return _err(None, -32600, "invalid request")
         method = message.get("method")
         msg_id = message.get("id")
         if msg_id is None:  # notification: no response
@@ -65,7 +67,12 @@ class McpServer:
             if method == "tools/list":
                 return _ok(msg_id, tools_list())
             if method == "tools/call":
-                return _ok(msg_id, self._call(message.get("params") or {}))
+                params = message.get("params")
+                if params is None:
+                    params = {}
+                if not isinstance(params, dict):
+                    raise InvalidRequest("params must be an object")
+                return _ok(msg_id, self._call(params))
             return _err(msg_id, -32601, f"method not found: {method}")
         except OpsError as error:
             return _ok(msg_id, _text({"error": error.code, "message": error.message}, is_error=True))
@@ -74,8 +81,14 @@ class McpServer:
 
     def _call(self, params: Dict) -> Dict:
         name = params.get("name", "")
-        arguments = params.get("arguments") or {}
-        run_id = str(arguments.pop("run_id", "")) if isinstance(arguments, dict) else ""
+        raw_arguments = params.get("arguments")
+        if raw_arguments is None:
+            arguments: Dict[str, Any] = {}
+        elif isinstance(raw_arguments, dict):
+            arguments = dict(raw_arguments)
+        else:
+            raise InvalidRequest("arguments must be an object")
+        run_id = str(arguments.pop("run_id", ""))
         result = self._gateway.call(self._token, name, arguments, run_id=run_id, client_id=self._client_id)
         return _text(result)
 

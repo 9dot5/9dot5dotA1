@@ -13,7 +13,6 @@ Capabilities that reach a node, or a monitoring source that reads from nodes, ar
 Local capabilities (get_nodes, search_adr) and external knowledge sources are not.
 """
 
-import json
 import re
 from pathlib import Path
 from typing import Dict, Mapping

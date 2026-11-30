@@ -151,6 +151,11 @@ class TestSchemaAndScope(unittest.TestCase):
             self.h.gateway.call(self.h.owner(), "deploy_service",
                                 {"node": "alentejo", "service": "qdrant", "digest": "latest"})
 
+    def test_digest_with_trailing_newline_is_refused(self):
+        with self.assertRaises(InvalidRequest):
+            self.h.gateway.call(self.h.owner(), "deploy_service",
+                                {"node": "alentejo", "service": "qdrant", "digest": DIGEST + "\n"})
+
     def test_unknown_node_is_refused(self):
         with self.assertRaises(InvalidRequest):
             self.h.gateway.call(self.h.reader(), "get_system_status", {"node": "elsewhere"})
@@ -416,6 +421,22 @@ class TestServer(unittest.TestCase):
     def test_unknown_method_is_a_protocol_error(self):
         resp = self.server.handle({"jsonrpc": "2.0", "id": 5, "method": "shell/exec"})
         self.assertEqual(resp["error"]["code"], -32601)
+
+    def test_non_object_message_is_invalid_request(self):
+        resp = self.server.handle(["not", "an", "object"])
+        self.assertEqual(resp["error"]["code"], -32600)
+
+    def test_non_object_arguments_is_refused(self):
+        resp = self.server.handle({"jsonrpc": "2.0", "id": 6, "method": "tools/call",
+                                   "params": {"name": "get_nodes", "arguments": ["bad"]}})
+        self.assertTrue(resp["result"]["isError"])
+
+    def test_run_id_does_not_mutate_arguments(self):
+        arguments = {"run_id": "run-123"}
+        resp = self.server.handle({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                                   "params": {"name": "get_nodes", "arguments": arguments}})
+        self.assertNotIn("isError", resp["result"])
+        self.assertEqual(arguments, {"run_id": "run-123"})
 
 
 class FailingAudit(AuditLog):

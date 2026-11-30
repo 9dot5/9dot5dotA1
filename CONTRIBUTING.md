@@ -20,7 +20,7 @@
 5. Pass the checks: markdown lint, link check, secret scan, and the reviews required by
    [governance/ARCHITECTURE_GOVERNANCE.md](governance/ARCHITECTURE_GOVERNANCE.md) and
    [security/SECURITY_BASELINE.md](security/SECURITY_BASELINE.md).
-5. Merge after approval. Use a merge commit so each change keeps its review history.
+6. Merge after approval. Use a merge commit so each change keeps its review history.
 
 ## Commit messages
 

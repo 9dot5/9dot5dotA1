@@ -17,9 +17,9 @@ defined in MCP_STRATEGY.md.
 - [ ] MCP servers (Knowledge, Governance, Security, Architecture) with scoped tokens
 - [ ] Monthly evaluation process from AGENT_STRATEGY.md running
 - [ ] Orchestrator identity and a second agent host on PC Alentejo (ADR-0034, Accepted)
-- [ ] Identities per tool (Claude Code, Devin and others), leases on shared resources, and the external workstation class ([ADR-0042](../adr/ADR-0042-multi-agent-coexistence.md), Proposed)
+- [ ] Identities per tool (Claude Code, Devin and others), leases on shared resources, and the external workstation class ([ADR-0042](../adr/ADR-0042-multi-agent-coexistence.md), Accepted 2026-10-31; rollout open)
 - [ ] Audit sink on PC Alentejo (Elasticsearch, ADR-0035, Accepted), so that agent sessions can start
-- [ ] Work queue for the agent dev loop, bounded automatic merge into integration branches, one repository per client ([ADR-0043](../adr/ADR-0043-agent-work-queue.md), Proposed)
+- [ ] Work queue for the agent dev loop, bounded automatic merge into integration branches, one repository per client ([ADR-0043](../adr/ADR-0043-agent-work-queue.md), Accepted 2026-11-12; queue and worker workflows exist in `agent-sandbox`, client-template and org prerequisites open)
 - [ ] PC Alentejo commits on the same terms as Legion, with tool and host trailers, until per-host agent identities are active ([ADR-0044](../adr/ADR-0044-pc-alentejo-commit-host.md), Accepted 2026-11-08)
 
 ## Exit criteria

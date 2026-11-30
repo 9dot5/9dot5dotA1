@@ -10,7 +10,7 @@ The single list of the owner's machines. Every other document names a host by it
 | ID | Host name | Nickname | Class | Ownership (ADR-0031) | Hardware (measured 2026-10-25) | OS | Roles | Status |
 |---|---|---|---|---|---|---|---|---|
 | `host-dev-01` | `Legion-9dot5` | Legion | Workstation | Owned | Laptop, 6C/12T, 7.9 GB RAM | Windows 11 Home (build 26300) | Development, agent sessions (`agent-runner`), course work | Active |
-| `host-ops-01` | `DESKTOP-Q3GOUP4` | PC Alentejo | Node (candidate) | Owned, account `yau` | Desktop, Ryzen 7 3700X, 16 GB RAM, NVIDIA GPU (8 GB VRAM, stated in agent-sandbox, not measured), 465 GB disk | Windows (version not recorded yet) | Monitoring stack (ADR-0035), Ollama, AI model gateway aigw on TCP 4000 (ADR-0045, Accepted; container is a prototype until the Ansible role), k3s in WSL, second agent host (ADR-0034) | Active; not admitted to Operations MCP |
+| `host-ops-01` | `DESKTOP-Q3GOUP4` | PC Alentejo | Node (candidate) | Owned, account `yau` | Desktop, Ryzen 7 3700X, 16 GB RAM, NVIDIA GPU (8 GB VRAM, stated in agent-sandbox, not measured), 465 GB disk | Windows (version not recorded yet) | Monitoring stack (ADR-0035), Ollama, AI model gateway aigw on TCP 4000 (ADR-0045, Accepted; deployed in Production via `ansible/roles/aigw`, 2026-11-12), k3s in WSL, second agent host (ADR-0034) | Active; not admitted to Operations MCP |
 | `host-ws-01` | `DESKTOP-QFGSNE9` | maindesktop | Workstation | Owned (to confirm), account `9dot5` | Laptop Toshiba Satellite L50-A, i7-4700MQ, 3.2 GB RAM, GT 740M, 930 GB disk | **Windows 10 Home 1903 (build 18362), out of support** | SSH client and target for the owner | Active; restricted (see below) |
 | `ext-sigma-01` | `sigma04.ist.utl.pt` | Sigma | External shared host | Shared (university) | 8 vCPU, 15 GB (SERVICE_CATALOG) | Debian 12 | Course work, monitoring centre (ADR-0030) | Active, not owned |
 | `ext-work-01` | Not recorded (employer's) | Work PC | External workstation | Employer's, used by the owner | Not recorded | Not recorded | SSH client for the owner only. **Never a lab resource** (ADR-0042 decision 11) | Active; excluded from the lab |
@@ -23,8 +23,8 @@ Classes: a **node** is a host that Operations MCP may reach once admitted (ADR-0
 |---|---|---|---|---|
 | `host-dev-01` | `host-ws-01` | SSH over Tailscale, key only | `rsilv@Legion-9dot5` ed25519 key | ADR-0040 |
 | `host-ws-01` | `host-dev-01` | SSH over Tailscale, key only | `9dot5@DESKTOP-QFGSNE9` ed25519 key | ADR-0040 |
-| `host-dev-01` | `host-ops-01` | SSH over Tailscale, key only | `rsilv@Legion-9dot5` ed25519 key | ADR-0041 (Proposed; applied on owner instruction 2026-10-31) |
-| `host-ops-01` | `host-dev-01` | SSH over Tailscale, key only | `yau@DESKTOP-Q3GOUP4` ed25519 key | ADR-0041 (Proposed; applied on owner instruction 2026-10-31) |
+| `host-dev-01` | `host-ops-01` | SSH over Tailscale, key only | `rsilv@Legion-9dot5` ed25519 key | ADR-0041 (Accepted 2026-10-31) |
+| `host-ops-01` | `host-dev-01` | SSH over Tailscale, key only | `yau@DESKTOP-Q3GOUP4` ed25519 key | ADR-0041 (Accepted 2026-10-31) |
 | `host-dev-01` | `host-ops-01` | Desktop Commander | Owner | Break-glass only (ADR-0033, ADR-0039) |
 | `host-dev-01` | `ext-sigma-01` | SSH, user account | Owner's key | Course work; ADR-0030 for monitoring |
 | `host-ops-01` | `ext-sigma-01` | SSH local forward to the metrics receiver only, from the k3s pod `sigma-tunnel` | Tunnel key, restricted to one loopback forward, no commands | ADR-0042 decision 9 (exception pending the owner's decision) |

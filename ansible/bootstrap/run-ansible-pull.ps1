@@ -83,7 +83,7 @@ if (($Tags -contains 'agent_docs') -and $podmanRoles.Count -gt 0) {
     throw 'Run the agent_docs role on its own: it runs without the network and without the Podman socket, which the other roles need.'
 }
 if ($Check -and -not ($Tags -contains 'agent_docs')) { throw '-Check is supported for the agent_docs role only.' }
-if (($Tags -contains 'agent_docs') -and -not $Check -and $Branch -ne 'main') {
+if (($Tags -contains 'agent_docs') -and -not $Check -and $Branch -cne 'main') {
     throw 'An agent_docs apply reads main (ADR-0048 decision 7). Use -Check to preview another branch.'
 }
 

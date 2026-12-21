@@ -10,9 +10,11 @@ Run on the host itself (PC Alentejo), from a clone of this repository. It:
   - builds the Ansible runner image from ansible\runner;
   - in that image, clones the branch and runs ansible-playbook. This is the
     pull model of ADR-0025, the same as ansible-pull, written out so each step is visible.
-The monitoring and aigw roles run against the host's Podman. The agent_docs role (ADR-0048) does not need the
-Podman socket, the monitoring network or the secrets folder; it reads a private manifest and the folders
-named in -AgentDocsRoots. With -Check it mounts those folders read-only and prints the diff.
+The monitoring and aigw roles run against the host's Podman. The agent_docs role (ADR-0048) runs on its own, in
+two containers: the first clones the branch into a volume and has the network but no folder of the host; the second
+runs the play with the folders mounted and no network, and has neither the Podman socket, the monitoring network nor
+the secrets folder. It reads a private manifest and the folders named in -AgentDocsRoots. With -Check it also mounts
+those folders read-only and prints the diff.
 
 The first run is a break-glass session under ADR-0033: record it in the access register.
 
@@ -23,7 +25,7 @@ Branch to apply. Default: main.
 Rebuild the runner image even if it exists.
 
 .PARAMETER Tags
-Roles to apply: monitoring, aigw, agent_docs. Default: monitoring, so a plain run is unchanged. The aigw role needs its three parameters below; the agent_docs role needs -AgentDocsManifest and -AgentDocsRoots.
+Roles to apply: monitoring, aigw, agent_docs. Default: monitoring, so a plain run is unchanged. The aigw role needs its three parameters below. The agent_docs role runs on its own (it cannot be combined with monitoring or aigw) and needs -AgentDocsManifest and -AgentDocsRoots.
 
 .PARAMETER AigwConfig
 Windows path of aigw.yaml (consumer key hashes). Required when the aigw role runs. Mounted read-only.
@@ -44,7 +46,7 @@ Windows path of the private manifest for the agent_docs role (ADR-0048). It stay
 Folders the agent_docs role may write under, as Windows paths. Each entry may hold several folders separated by commas. Required when agent_docs runs. Paths with whitespace are refused.
 
 .PARAMETER Check
-Preview only, for the agent_docs role: the folders are mounted read-only, nothing is written and the diff is printed. Not supported with monitoring or aigw.
+Preview only, for the agent_docs role: the folders are mounted read-only, nothing is written and the diff is printed. Only with agent_docs; not supported with monitoring or aigw.
 #>
 [CmdletBinding()]
 param(
@@ -77,7 +79,10 @@ function ConvertTo-VmPath([string]$WindowsPath) {
 }
 
 $podmanRoles = @($Tags | Where-Object { $_ -ne 'agent_docs' })
-if ($Check -and $podmanRoles.Count -gt 0) { throw '-Check is supported for the agent_docs role only.' }
+if (($Tags -contains 'agent_docs') -and $podmanRoles.Count -gt 0) {
+    throw 'Run the agent_docs role on its own: it runs without the network and without the Podman socket, which the other roles need.'
+}
+if ($Check -and -not ($Tags -contains 'agent_docs')) { throw '-Check is supported for the agent_docs role only.' }
 
 if (-not (Get-Command podman -ErrorAction SilentlyContinue)) { throw 'podman is not installed.' }
 & podman info --format '{{.Host.Arch}}' | Out-Null
@@ -182,6 +187,7 @@ if ($Tags -contains 'agent_docs') {
     # Podman rejects two mounts on one destination, so a manifest folder that is a root is not mounted again.
     $manifestDirKey = $manifestDirVm.TrimEnd('/')
     $manifestIsRoot = @($rootVms | Where-Object { $_.TrimEnd('/') -eq $manifestDirKey }).Count -gt 0
+    # The mount is read-only; the module also refuses any target inside the manifest folder.
     if (-not $manifestIsRoot) { $mounts += @('-v', "${manifestDirVm}:${manifestDirVm}:ro") }
     $extra += @('-e', "agent_docs_manifest=$manifestVm", '-e', "agent_docs_roots=$($rootVms -join ',')")
     if ($Check) {
@@ -203,14 +209,40 @@ if ($podmanRoles.Count -gt 0) {
         '-v', "${configDirVm}:${configDirVm}", '-v', "${secretsDirVm}:${secretsDirVm}")
 }
 $tagList = $Tags -join ','
-$play = 'git clone --quiet --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" /work/repo && cd /work/repo/ansible && ansible-playbook --limit alentejo --tags "$ANSIBLE_TAGS" site.yml "$@"'
+if ($Tags -contains 'agent_docs') {
+    # Two containers. The first has the network and no folder of the host: it only clones the branch into a
+    # volume. The second runs the play with the folders mounted and no network, so nothing that a branch
+    # runs can send their content anywhere.
+    $srcVolume = 'agent-docs-src-' + [guid]::NewGuid().ToString('N')
+    $clone = 'git clone --quiet --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" /work/repo'
+    $docsPlay = 'cd /work/repo/ansible && ansible-playbook --limit alentejo --tags "$ANSIBLE_TAGS" site.yml "$@"'
+    $cloneExit = 1
+    $playExit = 1
+    try {
+        & podman run --rm -v "${srcVolume}:/work" -e "REPO_URL=$RepoUrl" -e "REPO_BRANCH=$Branch" $runnerImage sh -c $clone
+        $cloneExit = $LASTEXITCODE
+        if ($cloneExit -eq 0) {
+            & podman run --rm --network none -v "${srcVolume}:/work:ro" @mounts `
+                -e ANSIBLE_CONFIG=/work/repo/ansible/ansible.cfg -e "ANSIBLE_TAGS=$tagList" `
+                $runnerImage sh -c $docsPlay sh @extra
+            $playExit = $LASTEXITCODE
+        }
+    } finally {
+        & podman volume exists $srcVolume
+        if ($LASTEXITCODE -eq 0) { & podman volume rm --force $srcVolume | Out-Null }
+    }
+    if ($cloneExit -ne 0) { throw "git clone of $Branch failed with exit code $cloneExit" }
+    if ($playExit -ne 0) { throw "The Ansible run failed with exit code $playExit" }
+} else {
+    $play = 'git clone --quiet --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" /work/repo && cd /work/repo/ansible && ansible-playbook --limit alentejo --tags "$ANSIBLE_TAGS" site.yml "$@"'
 
-& podman run --rm @podmanArgs @mounts `
-    -e ANSIBLE_CONFIG=/work/repo/ansible/ansible.cfg `
-    -e "REPO_URL=$RepoUrl" -e "REPO_BRANCH=$Branch" -e "ANSIBLE_TAGS=$tagList" `
-    $runnerImage `
-    sh -c $play sh @extra
-if ($LASTEXITCODE -ne 0) { throw "The Ansible run failed with exit code $LASTEXITCODE" }
+    & podman run --rm @podmanArgs @mounts `
+        -e ANSIBLE_CONFIG=/work/repo/ansible/ansible.cfg `
+        -e "REPO_URL=$RepoUrl" -e "REPO_BRANCH=$Branch" -e "ANSIBLE_TAGS=$tagList" `
+        $runnerImage `
+        sh -c $play sh @extra
+    if ($LASTEXITCODE -ne 0) { throw "The Ansible run failed with exit code $LASTEXITCODE" }
+}
 
 Write-Host ''
 if ($Tags -contains 'monitoring') {

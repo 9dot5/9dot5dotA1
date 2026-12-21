@@ -86,6 +86,11 @@ class ApplyChangeTest(unittest.TestCase):
     def test_already_applied_returns_false(self):
         self.assertEqual(m.apply_change('new text', 'old', 'new'), ('new text', False))
 
+    def test_already_applied_needs_count_occurrences_of_new_text(self):
+        with self.assertRaisesRegex(m.ManifestError, 'expected at least 2 occurrence\\(s\\) of the new text, found 1'):
+            m.apply_change('b', 'a', 'b', count=2)
+        self.assertEqual(m.apply_change('b b', 'a', 'b', count=2), ('b b', False))
+
     def test_insertion_applied_once_and_idempotent(self):
         text, applied = m.apply_change('x', 'x', 'xy')
         self.assertEqual((text, applied), ('xy', True))
@@ -293,6 +298,58 @@ class PlanTest(unittest.TestCase):
                       '    changes:\n      - find: gone\n        replace: new\n')
         self.assertEqual(_read(self.doc('docs', 'one.md')), before_one)
         self.assertEqual(_read(self.doc('docs', 'two.md')), before_two)
+
+    def test_dependent_changes_are_refused(self):
+        _write(self.doc('docs', 'dep.md'), b'WSL here\n')
+        before = _read(self.doc('docs', 'dep.md'))
+        with self.assertRaisesRegex(m.ManifestError, 'merge them into one change') as cm:
+            self.plan('version: 1\nedits:\n  - paths:\n      - ' + self.win('docs', 'dep.md') + '\n'
+                      '    changes:\n      - find: WSL\n        replace: Hyper-V\n'
+                      '      - find: Hyper-V\n        replace: Podman VM\n')
+        self.assertIn('undoes this one', str(cm.exception))
+        self.assertEqual(_read(self.doc('docs', 'dep.md')), before)
+
+    def test_later_change_brings_old_text_back_is_refused(self):
+        _write(self.doc('docs', 'back.md'), b'a c\n')
+        with self.assertRaisesRegex(m.ManifestError, 'brings the old text back'):
+            self.plan('version: 1\nedits:\n  - paths:\n      - ' + self.win('docs', 'back.md') + '\n'
+                      '    changes:\n      - find: a\n        replace: b\n'
+                      '      - find: c\n        replace: a\n')
+
+    def test_three_independent_changes_on_one_file(self):
+        _write(self.doc('docs', 'three.md'), b'one two three\n')
+        docs = self.plan('version: 1\nedits:\n  - paths:\n      - ' + self.win('docs', 'three.md') + '\n'
+                         '    changes:\n      - find: one\n        replace: "1"\n'
+                         '      - find: two\n        replace: "2"\n'
+                         '      - find: three\n        replace: "3"\n')
+        self.assertEqual(docs[0]['status'], 'changed')
+        self.assertEqual(docs[0]['changes'], 3)
+        self.assertEqual(docs[0]['after'], b'1 2 3\n')
+
+    def test_duplicate_top_level_key_is_refused(self):
+        with self.assertRaisesRegex(m.ManifestError, "manifest has the key 'edits' twice"):
+            self.plan('version: 1\nedits: []\nedits: []\n')
+
+    def test_duplicate_key_inside_change_is_refused(self):
+        _write(self.doc('docs', 'dup.md'), b'x\n')
+        with self.assertRaisesRegex(m.ManifestError, "manifest has the key 'find' twice"):
+            self.plan('version: 1\nedits:\n  - paths:\n      - ' + self.win('docs', 'dup.md') + '\n'
+                      '    changes:\n      - find: x\n        find: y\n        replace: z\n')
+
+    def test_manifest_folder_is_never_a_target(self):
+        kb = self.doc('kb')
+        _write(os.path.join(kb, 'rules.md'), b'# Rules\n')
+        _write(os.path.join(kb, 'x.md'), b'x\n')
+        os.makedirs(os.path.join(kb, 'sub'))
+        manifest = os.path.join(kb, 'manifest.yml')
+        _write(manifest, ('version: 1\nedits:\n  - paths:\n      - ' + self.win('kb', 'x.md') + '\n'
+                          '    changes:\n      - find: x\n        replace: y\n').encode('utf-8'))
+        with self.assertRaisesRegex(m.ManifestError, 'is inside the manifest folder'):
+            m.plan(manifest, self.roots, self.mnt)
+        _write(manifest, ('version: 1\nfiles:\n  - src: rules.md\n    dest:\n      - ' + self.win('kb', 'sub', 'y.md')
+                          + '\n').encode('utf-8'))
+        with self.assertRaisesRegex(m.ManifestError, 'is inside the manifest folder'):
+            m.plan(manifest, self.roots, self.mnt)
 
 
 if __name__ == '__main__':

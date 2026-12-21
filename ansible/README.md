@@ -57,11 +57,13 @@ Agent instruction files and machine documentation on PC Alentejo come from a man
 
 - Two kinds of entry. Whole files: one source, several destinations. Edits: exact literal replacements in existing files, with an expected count.
 - Only `.md` files, and only under the folders named with `-AgentDocsRoots`. Other paths are refused.
+- The manifest's own folder is mounted read-only and is never a target: the role does not change its sources.
 - All or nothing: the whole manifest is read and checked before any write. One stale edit refuses the manifest and changes no file.
-- Idempotent. An edit whose new text is already present changes nothing. If neither the old nor the new text is found, the run stops.
-- Line endings and the byte-order mark of each file are kept. Content is not templated: `{{ }}` in the manifest is literal text.
+- Idempotent. An edit whose new text is already present changes nothing. If neither the old nor the new text is found, or the new text is found fewer times than the expected count, the run stops. The changes of one entry must also hold together: if a later change undoes an earlier one, the manifest is refused before anything is written.
+- An edit keeps the line endings and the byte-order mark of the file it changes, and refuses a file with mixed line endings. A whole file is written exactly as its source, in UTF-8 without a byte-order mark and with the entry's `eol` (LF by default), whatever the destination held before.
+- Content is not templated: `{{ }}` in the manifest is literal text. A key written twice in the manifest is refused, so an entry cannot be dropped silently.
 - Writes are in place, with no permission change, rename or temporary file. The Windows folders reach the runner through a 9p mount that refuses permission changes (measured on PC Alentejo) and mounts folders only, not single files.
-- Runs without the Podman socket, the monitoring network or the secrets folder.
+- Runs on its own, in two containers. The first has the network and no folder of the host: it only clones the branch. The second runs the play with the folders mounted and **no network**, so nothing that a branch runs can send their content anywhere. Neither has the Podman socket, the monitoring network or the secrets folder. `agent_docs` cannot be combined with other roles in one run.
 - `-Check` mounts the folders read-only, writes nothing and prints the diff.
 
 A manifest with placeholders for the owner's paths:

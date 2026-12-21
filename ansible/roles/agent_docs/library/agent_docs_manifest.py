@@ -29,8 +29,10 @@ short_description: Apply a private manifest of whole Markdown files and literal 
 description:
   - Reads a YAML manifest kept outside the repository. Each entry either deploys a whole file to one or more
     Windows destinations, or applies exact literal replacements to existing files.
-  - Every document is read and checked first. If any entry fails, nothing is written.
+  - Every document is read and checked first. If any entry fails, nothing is written. A manifest with a repeated key is refused.
   - Only C(.md) files under the listed roots are changed. Check mode writes nothing and returns the diff.
+  - A whole file is written exactly as its source, in UTF-8 without a byte-order mark and with the line endings named by C(eol). What the destination held before is not inspected; it goes to the backup.
+  - An edit keeps the line endings and the byte-order mark of the file it changes.
 options:
   manifest:
     description: Runner path of the manifest file.
@@ -163,8 +165,10 @@ def apply_change(text, find, replace, count=1):
             raise ManifestError('the new text still contains the old text after the change')
         return new, True
     if pending == 0:
-        if replace == '' or done >= 1:
+        if replace == '' or done >= count:
             return text, False
+        if done:
+            raise ManifestError(f'expected at least {count} occurrence(s) of the new text, found {done}')
         raise ManifestError('neither the old nor the new text was found')
     raise ManifestError(f'expected {count} occurrence(s) of the old text, found {pending}')
 
@@ -284,12 +288,14 @@ def _decode(raw, where, path):
         raise ManifestError(f'{where}: {path} is not valid UTF-8 ({e.reason} at byte {e.start})')
 
 
-def _check_target(path, where, roots, mount_prefix, seen):
+def _check_target(path, where, roots, mount_prefix, seen, manifest_dir):
     if not path.lower().endswith('.md'):
         raise ManifestError(f'{where}: {path}: only .md files are managed')
     runner = to_runner_path(path, mount_prefix)
     if not is_under(runner, roots):
         raise ManifestError(f'{where}: {path} is outside the allowed folders')
+    if is_under(runner, [manifest_dir]):
+        raise ManifestError(f'{where}: {path} is inside the manifest folder; the manifest and its sources are never targets')
     key = path.lower()
     if key in seen:
         raise ManifestError(f'{where}: {path} is listed more than once in the manifest')
@@ -313,7 +319,7 @@ def _plan_file(entry, where, manifest_dir, roots, mount_prefix, seen):
     planned = []
     for i, path in enumerate(entry['dest']):
         where_path = f'{where}.dest[{i}]'
-        runner = _check_target(path, where_path, roots, mount_prefix, seen)
+        runner = _check_target(path, where_path, roots, mount_prefix, seen, manifest_dir)
         if not os.path.isdir(os.path.dirname(runner)):
             raise ManifestError(f'{where_path}: folder does not exist for {path}')
         before = _read_bytes(runner) if os.path.isfile(runner) else None
@@ -332,11 +338,25 @@ def _plan_file(entry, where, manifest_dir, roots, mount_prefix, seen):
     return planned
 
 
-def _plan_edit(entry, where, roots, mount_prefix, seen):
+def _check_replay(changes, final_text, where, path):
+    for j, change in enumerate(changes):
+        try:
+            _, changed = apply_change(final_text, change['find'], change['replace'], change['count'])
+        except ManifestError as e:
+            raise ManifestError(
+                f'{where}.changes[{j}]: {path}: a later change of this entry undoes this one, so a second run '
+                f'would fail ({e}); merge them into one change')
+        if changed:
+            raise ManifestError(
+                f'{where}.changes[{j}]: {path}: a later change of this entry brings the old text back, so a second '
+                f'run would change the file again; merge them into one change')
+
+
+def _plan_edit(entry, where, manifest_dir, roots, mount_prefix, seen):
     planned = []
     for i, path in enumerate(entry['paths']):
         where_path = f'{where}.paths[{i}]'
-        runner = _check_target(path, where_path, roots, mount_prefix, seen)
+        runner = _check_target(path, where_path, roots, mount_prefix, seen, manifest_dir)
         if not os.path.isfile(runner):
             raise ManifestError(f'{where_path}: {path} does not exist')
         raw = _read_bytes(runner)
@@ -351,6 +371,8 @@ def _plan_edit(entry, where, roots, mount_prefix, seen):
             except ManifestError as e:
                 raise ManifestError(f'{where}.changes[{j}]: {path}: {e}')
             applied += 1 if changed else 0
+        if applied:
+            _check_replay(entry['changes'], text, where, path)
         if applied and eol == 'mixed':
             raise ManifestError(f'{where_path}: {path} has mixed line endings; no change was written')
         if applied:
@@ -368,12 +390,31 @@ def _plan_edit(entry, where, roots, mount_prefix, seen):
     return planned
 
 
+def _load_manifest(text):
+    class UniqueKeyLoader(yaml.SafeLoader):
+        def construct_mapping(self, node, deep=False):
+            if isinstance(node, yaml.MappingNode):
+                seen = set()
+                for key_node, _ in node.value:
+                    key = self.construct_object(key_node, deep=True)
+                    try:
+                        hash(key)
+                    except TypeError:
+                        continue
+                    if key in seen:
+                        raise ManifestError(f'manifest has the key {key!r} twice (line {key_node.start_mark.line + 1})')
+                    seen.add(key)
+            return super().construct_mapping(node, deep=deep)
+
+    return yaml.load(text, Loader=UniqueKeyLoader)
+
+
 def plan(manifest_path, roots, mount_prefix):
     if not os.path.isfile(manifest_path):
         raise ManifestError(f'manifest does not exist: {manifest_path}')
     try:
         with open(manifest_path, 'r', encoding='utf-8') as f:
-            loaded = yaml.safe_load(f)
+            loaded = _load_manifest(f.read())
     except (UnicodeDecodeError, yaml.YAMLError) as e:
         raise ManifestError(f'manifest is not valid YAML: {e}')
     data = validate_manifest(loaded)
@@ -384,7 +425,7 @@ def plan(manifest_path, roots, mount_prefix):
     for i, entry in enumerate(data['files']):
         docs.extend(_plan_file(entry, f'files[{i}]', manifest_dir, roots, mount_prefix, seen))
     for i, entry in enumerate(data['edits']):
-        docs.extend(_plan_edit(entry, f'edits[{i}]', roots, mount_prefix, seen))
+        docs.extend(_plan_edit(entry, f'edits[{i}]', manifest_dir, roots, mount_prefix, seen))
     return docs
 
 

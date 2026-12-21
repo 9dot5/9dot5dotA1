@@ -1,0 +1,249 @@
+---
+# Test of the agent_docs role (ADR-0048). CI runs it from ansible/: ansible-playbook roles/agent_docs/tests/test.yml
+# Everything happens in a temporary folder; the Windows paths of the manifests are mapped onto it by mount_prefix.
+- name: Test the agent_docs role (check mode, apply, idempotence, refusals)
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Create a temporary state folder
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: agent-docs-test-
+      register: agent_docs_test_tmp
+
+    - name: Run the test steps and remove the temporary folder afterwards
+      block:
+        - name: Set the test paths
+          ansible.builtin.set_fact:
+            agent_docs_test_mnt: "{{ agent_docs_test_tmp.path }}/mnt"
+            agent_docs_test_claude: "{{ agent_docs_test_tmp.path }}/mnt/c/Users/tester/.claude"
+            agent_docs_test_docs: "{{ agent_docs_test_tmp.path }}/mnt/c/Users/tester/docs"
+            agent_docs_test_kb: "{{ agent_docs_test_tmp.path }}/kb"
+            agent_docs_test_backups: "{{ agent_docs_test_tmp.path }}/backups"
+            agent_docs_test_fixtures: "{{ playbook_dir }}/fixtures"
+
+        - name: Create the test folders
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: directory
+            mode: "0755"
+          loop:
+            - "{{ agent_docs_test_mnt }}/c"
+            - "{{ agent_docs_test_mnt }}/c/Users"
+            - "{{ agent_docs_test_mnt }}/c/Users/tester"
+            - "{{ agent_docs_test_claude }}"
+            - "{{ agent_docs_test_docs }}"
+            - "{{ agent_docs_test_kb }}"
+            - "{{ agent_docs_test_backups }}"
+
+        - name: Copy the fixtures into the test folders
+          ansible.builtin.copy:
+            src: "{{ item.src }}"
+            dest: "{{ item.dest }}"
+            mode: "0644"
+          loop:
+            - src: "{{ agent_docs_test_fixtures }}/kb/manifest.yml"
+              dest: "{{ agent_docs_test_kb }}/manifest.yml"
+            - src: "{{ agent_docs_test_fixtures }}/kb/manifest-drift.yml"
+              dest: "{{ agent_docs_test_kb }}/manifest-drift.yml"
+            - src: "{{ agent_docs_test_fixtures }}/kb/manifest-outside.yml"
+              dest: "{{ agent_docs_test_kb }}/manifest-outside.yml"
+            - src: "{{ agent_docs_test_fixtures }}/kb/rules.md"
+              dest: "{{ agent_docs_test_kb }}/rules.md"
+            - src: "{{ agent_docs_test_fixtures }}/notes.md"
+              dest: "{{ agent_docs_test_docs }}/notes.md"
+            - src: "{{ agent_docs_test_fixtures }}/other.md"
+              dest: "{{ agent_docs_test_docs }}/other.md"
+
+        - name: Create the CRLF test file
+          ansible.builtin.copy:
+            content: "alpha\r\nbeta\r\ngamma\r\n"
+            dest: "{{ agent_docs_test_docs }}/crlf.md"
+            mode: "0644"
+
+        - name: Create the expected CRLF result
+          ansible.builtin.copy:
+            content: "alpha\r\nBETA\r\nGAMMA\r\nDELTA\r\n"
+            dest: "{{ agent_docs_test_kb }}/crlf.expected"
+            mode: "0644"
+
+        - name: First pass in check mode
+          ansible.builtin.include_role:
+            name: agent_docs
+            apply:
+              check_mode: true
+          vars:
+            agent_docs_manifest: "{{ agent_docs_test_kb }}/manifest.yml"
+            agent_docs_roots: ["{{ agent_docs_test_mnt }}/c/Users/tester"]
+            agent_docs_mount_prefix: "{{ agent_docs_test_mnt }}"
+            agent_docs_backup_dir: "{{ agent_docs_test_backups }}"
+
+        - name: Check that CLAUDE.md was not created in check mode
+          ansible.builtin.stat:
+            path: "{{ agent_docs_test_claude }}/CLAUDE.md"
+          register: agent_docs_test_check_claude
+
+        - name: Read notes.md and its fixture after the check-mode pass
+          ansible.builtin.slurp:
+            src: "{{ item }}"
+          loop:
+            - "{{ agent_docs_test_docs }}/notes.md"
+            - "{{ agent_docs_test_fixtures }}/notes.md"
+          register: agent_docs_test_check_files
+
+        - name: Assert that check mode reported changes and wrote nothing
+          ansible.builtin.assert:
+            that:
+              - agent_docs_result.changed
+              - not agent_docs_test_check_claude.stat.exists
+              - agent_docs_test_check_files.results[0].content == agent_docs_test_check_files.results[1].content
+            fail_msg: "Check mode must report changes and write nothing."
+            quiet: true
+
+        - name: Apply the manifest
+          ansible.builtin.include_role:
+            name: agent_docs
+          vars:
+            agent_docs_manifest: "{{ agent_docs_test_kb }}/manifest.yml"
+            agent_docs_roots: ["{{ agent_docs_test_mnt }}/c/Users/tester"]
+            agent_docs_mount_prefix: "{{ agent_docs_test_mnt }}"
+            agent_docs_backup_dir: "{{ agent_docs_test_backups }}"
+
+        - name: Read the files after the apply pass
+          ansible.builtin.slurp:
+            src: "{{ item }}"
+          loop:
+            - "{{ agent_docs_test_claude }}/CLAUDE.md"
+            - "{{ agent_docs_test_kb }}/rules.md"
+            - "{{ agent_docs_test_docs }}/notes.md"
+            - "{{ agent_docs_test_fixtures }}/notes.expected.md"
+            - "{{ agent_docs_test_docs }}/crlf.md"
+            - "{{ agent_docs_test_kb }}/crlf.expected"
+          register: agent_docs_test_apply_files
+
+        - name: Assert the results of the apply pass
+          ansible.builtin.assert:
+            that:
+              - agent_docs_result.changed
+              - agent_docs_result.documents | map(attribute='status') | list == ['created', 'changed', 'changed']
+              - agent_docs_test_apply_files.results[0].content == agent_docs_test_apply_files.results[1].content
+              - agent_docs_test_apply_files.results[2].content == agent_docs_test_apply_files.results[3].content
+              - agent_docs_test_apply_files.results[4].content == agent_docs_test_apply_files.results[5].content
+            fail_msg: "The apply pass did not produce the expected files."
+            quiet: true
+
+        - name: Find the backup of notes.md
+          ansible.builtin.find:
+            paths: "{{ agent_docs_test_backups }}"
+            recurse: true
+            patterns: notes.md
+          register: agent_docs_test_found_backups
+
+        - name: Set the backup path of notes.md
+          ansible.builtin.set_fact:
+            agent_docs_test_notes_backups: >-
+              {{ agent_docs_test_found_backups.files | map(attribute='path')
+              | select('search', '/c/Users/tester/docs/notes.md$') | list }}
+
+        - name: Read the backup of notes.md
+          ansible.builtin.slurp:
+            src: "{{ agent_docs_test_notes_backups[0] }}"
+          register: agent_docs_test_notes_backup
+          when: agent_docs_test_notes_backups | length == 1
+
+        - name: Assert the original of notes.md was backed up unchanged
+          ansible.builtin.assert:
+            that:
+              - agent_docs_test_notes_backups | length == 1
+              - agent_docs_test_notes_backup.content == agent_docs_test_check_files.results[1].content
+            fail_msg: "The backup of notes.md is missing or differs from the original."
+            quiet: true
+
+        - name: Third pass, which must change nothing
+          ansible.builtin.include_role:
+            name: agent_docs
+          vars:
+            agent_docs_manifest: "{{ agent_docs_test_kb }}/manifest.yml"
+            agent_docs_roots: ["{{ agent_docs_test_mnt }}/c/Users/tester"]
+            agent_docs_mount_prefix: "{{ agent_docs_test_mnt }}"
+            agent_docs_backup_dir: "{{ agent_docs_test_backups }}"
+
+        - name: Assert that the third pass changed nothing
+          ansible.builtin.assert:
+            that: not agent_docs_result.changed
+            fail_msg: "The third pass changed a file: the apply is not idempotent."
+            quiet: true
+
+        - name: Refuse a manifest with a stale edit, changing nothing
+          block:
+            - name: Apply the drifted manifest
+              ansible.builtin.include_role:
+                name: agent_docs
+              vars:
+                agent_docs_manifest: "{{ agent_docs_test_kb }}/manifest-drift.yml"
+                agent_docs_roots: ["{{ agent_docs_test_mnt }}/c/Users/tester"]
+                agent_docs_mount_prefix: "{{ agent_docs_test_mnt }}"
+                agent_docs_backup_dir: "{{ agent_docs_test_backups }}"
+
+            - name: Stop if the drifted manifest was accepted
+              ansible.builtin.fail:
+                msg: "The drifted manifest was not refused."
+          rescue:
+            - name: Assert the drifted manifest was refused
+              ansible.builtin.assert:
+                that: "'neither the old nor the new text was found' in ansible_failed_result.msg"
+                fail_msg: "Unexpected failure: {{ ansible_failed_result.msg }}"
+                quiet: true
+
+            - name: Read other.md and its fixture after the refusal
+              ansible.builtin.slurp:
+                src: "{{ item }}"
+              loop:
+                - "{{ agent_docs_test_docs }}/other.md"
+                - "{{ agent_docs_test_fixtures }}/other.md"
+              register: agent_docs_test_other_after
+
+            - name: Assert other.md is unchanged after the refusal
+              ansible.builtin.assert:
+                that: agent_docs_test_other_after.results[0].content == agent_docs_test_other_after.results[1].content
+                fail_msg: "other.md changed although the manifest was refused."
+                quiet: true
+
+        - name: Refuse a manifest that targets a folder outside the roots
+          block:
+            - name: Apply the manifest outside the roots
+              ansible.builtin.include_role:
+                name: agent_docs
+              vars:
+                agent_docs_manifest: "{{ agent_docs_test_kb }}/manifest-outside.yml"
+                agent_docs_roots: ["{{ agent_docs_test_mnt }}/c/Users/tester"]
+                agent_docs_mount_prefix: "{{ agent_docs_test_mnt }}"
+                agent_docs_backup_dir: "{{ agent_docs_test_backups }}"
+
+            - name: Stop if the manifest outside the roots was accepted
+              ansible.builtin.fail:
+                msg: "The manifest outside the roots was not refused."
+          rescue:
+            - name: Assert the manifest outside the roots was refused
+              ansible.builtin.assert:
+                that: "'is outside the allowed folders' in ansible_failed_result.msg"
+                fail_msg: "Unexpected failure: {{ ansible_failed_result.msg }}"
+                quiet: true
+
+            - name: Check that nothing was written outside the roots
+              ansible.builtin.stat:
+                path: "{{ agent_docs_test_mnt }}/c/Windows/x.md"
+              register: agent_docs_test_outside_stat
+
+            - name: Assert nothing was written outside the roots
+              ansible.builtin.assert:
+                that: not agent_docs_test_outside_stat.stat.exists
+                fail_msg: "A file was written outside the roots."
+                quiet: true
+
+      always:
+        - name: Remove the temporary folder
+          ansible.builtin.file:
+            path: "{{ agent_docs_test_tmp.path }}"
+            state: absent

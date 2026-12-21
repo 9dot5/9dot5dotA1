@@ -1,0 +1,33 @@
+---
+version: 1
+files:
+  - src: rules.md
+    dest:
+      - C:\Users\tester\.claude\CLAUDE.md
+edits:
+  - paths:
+      - C:\Users\tester\docs\notes.md
+    changes:
+      - find: "C:\\IST\ttools"
+        replace: "C:\\IST\\tools"
+        why: literal with backslashes and a TAB
+      - find: "## Section A"
+        replace: |-
+          ## Section A
+
+          Inserted line.
+        why: insertion whose replace contains its find
+      - find: "Use {{ not_a_variable }} here."
+        replace: "Use {{ not_a_variable }} there."
+        why: Jinja-looking text stays literal
+  - paths:
+      - C:\Users\tester\docs\crlf.md
+    changes:
+      - find: |-
+          beta
+          gamma
+        replace: |-
+          BETA
+          GAMMA
+          DELTA
+        why: two-line find on a CRLF file

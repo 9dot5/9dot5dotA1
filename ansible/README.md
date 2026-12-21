@@ -17,6 +17,7 @@ Host configuration for owner-controlled hosts. Each host applies its own configu
 | `site.yml` | Which roles run on which host |
 | `roles/monitoring/` | Elasticsearch, Kibana, Prometheus and Grafana as Podman containers |
 | `roles/aigw/` | The aigw AI model gateway as one Podman container ([ADR-0045](../adr/ADR-0045-ai-model-gateway.md) decision 7) |
+| `roles/agent_docs/` | Agent instruction files and machine documentation from a private manifest ([ADR-0048](../adr/ADR-0048-agent-instruction-files.md), Proposed) |
 | `requirements.yml` | Pinned collections, the same versions as the runner |
 
 ## Run on PC Alentejo (owner)
@@ -50,6 +51,48 @@ Apply only this role (a plain run applies only monitoring): `run-ansible-pull.ps
 
 **Cut-over from the prototype.** The container started by hand with `podman compose` (project `aigw`) holds port 4000. Stop it first with `podman compose down` in the aigw repository, then apply the role. The image is `ghcr.io/9dot5/ai-gateway`, pinned by digest (v0.1.0); the host must be logged in with `podman login ghcr.io` using a token with `read:packages`. SERVICE_CATALOG stays "Production (planned)" until the role has been applied.
 
+## What the agent_docs role does
+
+Agent instruction files and machine documentation on PC Alentejo come from a manifest. The manifest is a private YAML file kept outside this repository, because the repository is public and the paths in it hold the owner's account name.
+
+- Two kinds of entry. Whole files: one source, several destinations. Edits: exact literal replacements in existing files, with an expected count.
+- Only `.md` files, and only under the folders named with `-AgentDocsRoots`. Other paths are refused.
+- All or nothing: the whole manifest is read and checked before any write. One stale edit refuses the manifest and changes no file.
+- Idempotent. An edit whose new text is already present changes nothing. If neither the old nor the new text is found, the run stops.
+- Line endings and the byte-order mark of each file are kept. Content is not templated: `{{ }}` in the manifest is literal text.
+- Writes are in place, with no permission change, rename or temporary file. The Windows folders reach the runner through a 9p mount that refuses permission changes (measured on PC Alentejo) and mounts folders only, not single files.
+- Runs without the Podman socket, the monitoring network or the secrets folder.
+- `-Check` mounts the folders read-only, writes nothing and prints the diff.
+
+A manifest with placeholders for the owner's paths:
+
+```yaml
+version: 1
+files:
+  - src: rules.md                      # relative to the manifest's folder
+    dest:
+      - C:\Users\<account>\.claude\CLAUDE.md
+edits:
+  - paths:
+      - C:\Users\<account>\docs\notes.md
+    changes:
+      - find: "Old sentence."
+        replace: "New sentence."
+        count: 1
+```
+
+Check first, then apply (the same command without `-Check`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ansible\bootstrap\run-ansible-pull.ps1 -Tags agent_docs -AgentDocsManifest C:\Users\<account>\kb\manifest.yml -AgentDocsRoots C:\Users\<account>\.claude,C:\Users\<account>\docs -Check
+```
+
+Name the narrowest folders that hold the targets: the runner can write only under them, and with `-Check` it cannot write at all.
+
+To check a branch before it is merged, add `-Branch <branch>` (ADR-0025 decision 6).
+
+**Rollback.** Reverting a commit in this repository does not restore a document, because the content comes from the manifest. Before each change, the role copies the original to `C:\ProgramData\9dot5dotA1\agent-docs\backups\<UTC time>\` and writes a `changes.txt` list of the created and changed files in the same folder. A created file has no original, so it appears only in the list. To roll back, copy the originals back from that folder, or use git for files tracked in another repository. ADR-0025 decision 7 asks roles that cannot be reverted by a commit to say so; this one cannot.
+
 ## Known limits of this version
 
 | Limit | Why | Next step |
@@ -61,7 +104,9 @@ Apply only this role (a plain run applies only monitoring): `run-ansible-pull.ps
 | No audit retention policy (12 months, ADR-0017) | Needs an index lifecycle with rollover | Follow-up in the role |
 | No scheduled runs | First run is manual | Windows Task Scheduler entry, in a later change |
 | Memory limits are from one idle measurement | Measured on PC Alentejo on 2026-10-25, with no audit traffic yet | Measure again under load and adjust |
+| Paths with spaces or commas cannot be given to `-AgentDocsManifest` or `-AgentDocsRoots` | The values reach Ansible as `key=value` extra variables, which cannot carry them | Targets inside the manifest may contain spaces; move the manifest or the folder if needed |
+| Files tracked in other repositories are changed in the working tree only | The role writes files on the host and does not commit them | Commit on a branch and open the pull request as a separate step |
 
 ## Checks
 
-Every pull request runs `ansible-lint` and `ansible-playbook --syntax-check` in CI (`.github/workflows/checks.yml`).
+Every pull request runs `ansible-lint` and `ansible-playbook --syntax-check` in CI (`.github/workflows/checks.yml`). CI also runs the agent_docs role's unit tests and a test playbook (check mode, apply, idempotence, refusals).

@@ -8,8 +8,11 @@ Run on the host itself (PC Alentejo), from a clone of this repository. It:
   - creates C:\ProgramData\9dot5dotA1\monitoring and \monitoring-secrets (secrets: owner, SYSTEM and Administrators only);
   - creates any missing password file with a random value; values are never printed;
   - builds the Ansible runner image from ansible\runner;
-  - in that image, clones the branch and runs ansible-playbook against the host's Podman. This is the
+  - in that image, clones the branch and runs ansible-playbook. This is the
     pull model of ADR-0025, the same as ansible-pull, written out so each step is visible.
+The monitoring and aigw roles run against the host's Podman. The agent_docs role (ADR-0048) does not need the
+Podman socket, the monitoring network or the secrets folder; it reads a private manifest and the folders
+named in -AgentDocsRoots. With -Check it mounts those folders read-only and prints the diff.
 
 The first run is a break-glass session under ADR-0033: record it in the access register.
 
@@ -20,7 +23,7 @@ Branch to apply. Default: main.
 Rebuild the runner image even if it exists.
 
 .PARAMETER Tags
-Roles to apply: monitoring, aigw. Default: monitoring, so a plain run is unchanged. The aigw role needs its three parameters below.
+Roles to apply: monitoring, aigw, agent_docs. Default: monitoring, so a plain run is unchanged. The aigw role needs its three parameters below; the agent_docs role needs -AgentDocsManifest and -AgentDocsRoots.
 
 .PARAMETER AigwConfig
 Windows path of aigw.yaml (consumer key hashes). Required when the aigw role runs. Mounted read-only.
@@ -33,17 +36,29 @@ DNS resolvers for the aigw container (optional). Recommended: public resolvers, 
 
 .PARAMETER AigwOllamaUrl
 Ollama as the Podman machine reaches it (the Tailscale address). Required when the aigw role runs.
+
+.PARAMETER AgentDocsManifest
+Windows path of the private manifest for the agent_docs role (ADR-0048). It stays outside the repository. Required when agent_docs runs. Its folder is mounted read-only.
+
+.PARAMETER AgentDocsRoots
+Folders the agent_docs role may write under, as Windows paths. Each entry may hold several folders separated by commas. Required when agent_docs runs. Paths with whitespace are refused.
+
+.PARAMETER Check
+Preview only, for the agent_docs role: the folders are mounted read-only, nothing is written and the diff is printed. Not supported with monitoring or aigw.
 #>
 [CmdletBinding()]
 param(
     [string]$RepoUrl = 'https://github.com/9dot5/9dot5dotA1.git',
     [string]$Branch = 'main',
     [switch]$Rebuild,
-    [ValidateSet('monitoring', 'aigw')][string[]]$Tags = @('monitoring'),
+    [ValidateSet('monitoring', 'aigw', 'agent_docs')][string[]]$Tags = @('monitoring'),
     [string]$AigwConfig,
     [string]$AigwSecrets,
     [string]$AigwOllamaUrl,
-    [string[]]$AigwDns = @()
+    [string[]]$AigwDns = @(),
+    [string]$AgentDocsManifest,
+    [string[]]$AgentDocsRoots = @(),
+    [switch]$Check
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,32 +70,43 @@ $secretsDir = Join-Path $dataRoot 'monitoring-secrets'
 $configDirVm = '/mnt/c/ProgramData/9dot5dotA1/monitoring'
 $secretsDirVm = '/mnt/c/ProgramData/9dot5dotA1/monitoring-secrets'
 
+# The Windows path (X:\...) as the Podman machine sees it (C:\ is /mnt/c).
+function ConvertTo-VmPath([string]$WindowsPath) {
+    if ($WindowsPath -notmatch '^[A-Za-z]:\\') { throw "Use a local absolute path (for example C:\...): $WindowsPath" }
+    return '/mnt/' + $WindowsPath.Substring(0, 1).ToLower() + $WindowsPath.Substring(2).Replace('\', '/')
+}
+
+$podmanRoles = @($Tags | Where-Object { $_ -ne 'agent_docs' })
+if ($Check -and $podmanRoles.Count -gt 0) { throw '-Check is supported for the agent_docs role only.' }
+
 if (-not (Get-Command podman -ErrorAction SilentlyContinue)) { throw 'podman is not installed.' }
 & podman info --format '{{.Host.Arch}}' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'The Podman machine is not running. Start it with: podman machine start' }
 
-# 1. Folders ---------------------------------------------------------------------
-New-Item -ItemType Directory -Force -Path $configDir, $secretsDir | Out-Null
-& icacls $secretsDir /inheritance:r /grant "${env:USERNAME}:(OI)(CI)F" 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "icacls failed on $secretsDir" }
+if ($podmanRoles.Count -gt 0) {
+    # 1. Folders ---------------------------------------------------------------------
+    New-Item -ItemType Directory -Force -Path $configDir, $secretsDir | Out-Null
+    & icacls $secretsDir /inheritance:r /grant "${env:USERNAME}:(OI)(CI)F" 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls failed on $secretsDir" }
 
-# 2. Passwords (created once, never printed) -------------------------------------
-foreach ($name in 'elastic_password', 'kibana_system_password', 'grafana_admin_password') {
-    $path = Join-Path $secretsDir $name
-    if (-not (Test-Path -LiteralPath $path)) {
-        $bytes = New-Object byte[] 24
-        [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-        $value = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
-        [IO.File]::WriteAllText($path, $value)
-        Write-Host "Created $name in $secretsDir."
+    # 2. Passwords (created once, never printed) -------------------------------------
+    foreach ($name in 'elastic_password', 'kibana_system_password', 'grafana_admin_password') {
+        $path = Join-Path $secretsDir $name
+        if (-not (Test-Path -LiteralPath $path)) {
+            $bytes = New-Object byte[] 24
+            [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+            $value = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+            [IO.File]::WriteAllText($path, $value)
+            Write-Host "Created $name in $secretsDir."
+        }
     }
-}
 
-# 3. Network the runner joins to reach Elasticsearch -----------------------------
-& podman network exists monitoring
-if ($LASTEXITCODE -ne 0) {
-    & podman network create monitoring | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'podman network create failed' }
+    # 3. Network the runner joins to reach Elasticsearch -----------------------------
+    & podman network exists monitoring
+    if ($LASTEXITCODE -ne 0) {
+        & podman network create monitoring | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'podman network create failed' }
+    }
 }
 
 # 4. Runner image ----------------------------------------------------------------
@@ -92,8 +118,11 @@ if ($Rebuild -or $LASTEXITCODE -ne 0) {
 
 # 5. ansible-pull ----------------------------------------------------------------
 # podman info returns a URL (unix:///run/podman/podman.sock); a bind mount needs the bare path.
-$socket = (& podman info --format '{{.Host.RemoteSocket.Path}}').Trim() -replace '^unix://', ''
-if (-not $socket) { throw 'Could not find the Podman socket path.' }
+$socket = ''
+if ($podmanRoles.Count -gt 0) {
+    $socket = (& podman info --format '{{.Host.RemoteSocket.Path}}').Trim() -replace '^unix://', ''
+    if (-not $socket) { throw 'Could not find the Podman socket path.' }
+}
 
 # aigw files are mounted read-only at their VM paths; the role gets those paths and the Ollama address
 # as variables, so no path or address is stored in the repository (it is public).
@@ -121,14 +150,62 @@ if ($Tags -contains 'aigw') {
     $AigwDns = @($AigwDns | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
     if ($AigwDns.Count -gt 0) { $extra += @('-e', (('{"aigw_dns":' + (ConvertTo-Json -InputObject @($AigwDns) -Compress) + '}') -replace '"', '\"')) }
 }
+
+# agent_docs: the manifest folder is mounted read-only unless it is a root (the root mount already covers it);
+# the roots are read-only only in check mode. A path with whitespace cannot be passed as a key=value extra var.
+# A comma cannot survive the split below, so a folder with a comma in its name is refused because it becomes two entries.
+# The backup folder is restricted like the secrets folder: the originals are private, and C:\ProgramData is
+# readable by every local account by default.
+$backupDir = ''
+if ($Tags -contains 'agent_docs') {
+    $roots = @($AgentDocsRoots | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+    if (-not $AgentDocsManifest -or $roots.Count -eq 0) {
+        throw 'The agent_docs role needs -AgentDocsManifest and at least one -AgentDocsRoots folder.'
+    }
+    if (-not (Test-Path -LiteralPath $AgentDocsManifest -PathType Leaf)) { throw "Missing manifest: $AgentDocsManifest" }
+    $manifestFull = (Resolve-Path -LiteralPath $AgentDocsManifest).ProviderPath
+    foreach ($p in @($manifestFull) + $roots) {
+        if ($p -match '\s') { throw "Paths with whitespace cannot be passed to the agent_docs role: $p" }
+    }
+    $manifestVm = ConvertTo-VmPath $manifestFull
+    $manifestDirVm = ConvertTo-VmPath (Split-Path -Parent $manifestFull)
+    $rootVms = @()
+    foreach ($r in $roots) {
+        if (-not (Test-Path -LiteralPath $r -PathType Container)) { throw "Missing folder: $r" }
+        $resolvedRoot = (Resolve-Path -LiteralPath $r).ProviderPath
+        if ($resolvedRoot -match '^[A-Za-z]:\\?$') { throw "A whole drive cannot be an agent_docs root: $r" }
+        $rootVms += ConvertTo-VmPath $resolvedRoot
+    }
+    $rootMode = ''
+    if ($Check) { $rootMode = ':ro' }
+    foreach ($v in $rootVms) { $mounts += @('-v', "${v}:${v}$rootMode") }
+    # Podman rejects two mounts on one destination, so a manifest folder that is a root is not mounted again.
+    $manifestDirKey = $manifestDirVm.TrimEnd('/')
+    $manifestIsRoot = @($rootVms | Where-Object { $_.TrimEnd('/') -eq $manifestDirKey }).Count -gt 0
+    if (-not $manifestIsRoot) { $mounts += @('-v', "${manifestDirVm}:${manifestDirVm}:ro") }
+    $extra += @('-e', "agent_docs_manifest=$manifestVm", '-e', "agent_docs_roots=$($rootVms -join ',')")
+    if ($Check) {
+        $extra += @('--check', '--diff')
+    } else {
+        $backupDir = Join-Path $dataRoot 'agent-docs\backups'
+        New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+        & icacls $backupDir /inheritance:r /grant "${env:USERNAME}:(OI)(CI)F" 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls failed on $backupDir" }
+        $backupVm = ConvertTo-VmPath $backupDir
+        $mounts += @('-v', "${backupVm}:${backupVm}")
+        $extra += @('-e', "agent_docs_backup_dir=$backupVm")
+    }
+}
+
+$podmanArgs = @()
+if ($podmanRoles.Count -gt 0) {
+    $podmanArgs = @('--network', 'monitoring', '-v', "${socket}:/run/podman/podman.sock",
+        '-v', "${configDirVm}:${configDirVm}", '-v', "${secretsDirVm}:${secretsDirVm}")
+}
 $tagList = $Tags -join ','
 $play = 'git clone --quiet --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" /work/repo && cd /work/repo/ansible && ansible-playbook --limit alentejo --tags "$ANSIBLE_TAGS" site.yml "$@"'
 
-& podman run --rm --network monitoring `
-    -v "${socket}:/run/podman/podman.sock" `
-    -v "${configDirVm}:${configDirVm}" `
-    -v "${secretsDirVm}:${secretsDirVm}" `
-    @mounts `
+& podman run --rm @podmanArgs @mounts `
     -e ANSIBLE_CONFIG=/work/repo/ansible/ansible.cfg `
     -e "REPO_URL=$RepoUrl" -e "REPO_BRANCH=$Branch" -e "ANSIBLE_TAGS=$tagList" `
     $runnerImage `
@@ -136,5 +213,11 @@ $play = 'git clone --quiet --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" /work/r
 if ($LASTEXITCODE -ne 0) { throw "The Ansible run failed with exit code $LASTEXITCODE" }
 
 Write-Host ''
-Write-Host 'Done. Kibana http://127.0.0.1:5601 (user elastic), Grafana http://127.0.0.1:3000 (user admin).'
-Write-Host "Passwords are the files in $secretsDir. The audit ingest key is $secretsDir\audit-sink.token."
+if ($Tags -contains 'monitoring') {
+    Write-Host 'Done. Kibana http://127.0.0.1:5601 (user elastic), Grafana http://127.0.0.1:3000 (user admin).'
+    Write-Host "Passwords are the files in $secretsDir. The audit ingest key is $secretsDir\audit-sink.token."
+}
+if ($Tags -contains 'agent_docs') {
+    if ($Check) { Write-Host 'Agent documents checked; nothing was written.' }
+    else { Write-Host "Agent documents applied. Originals are in $backupDir." }
+}

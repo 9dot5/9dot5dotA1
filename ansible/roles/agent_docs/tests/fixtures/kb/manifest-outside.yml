@@ -1,0 +1,6 @@
+---
+version: 1
+files:
+  - src: rules.md
+    dest:
+      - C:\Windows\x.md

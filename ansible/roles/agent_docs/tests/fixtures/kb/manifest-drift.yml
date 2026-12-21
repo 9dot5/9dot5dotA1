@@ -1,0 +1,14 @@
+---
+version: 1
+edits:
+  - paths:
+      - C:\Users\tester\docs\other.md
+    changes:
+      - find: "Alpha is here."
+        replace: "Omega is here."
+  - paths:
+      - C:\Users\tester\docs\notes.md
+    changes:
+      - find: "This text was removed long ago."
+        replace: "Replacement text."
+        why: stale find, must make the whole manifest fail

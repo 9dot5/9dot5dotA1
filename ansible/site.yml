@@ -12,3 +12,10 @@
   roles:
     - role: aigw
       tags: [aigw]
+
+- name: Agent instruction files and machine documentation on PC Alentejo (ADR-0048)
+  hosts: alentejo
+  gather_facts: false
+  roles:
+    - role: agent_docs
+      tags: [agent_docs]

@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Deciders:** Rui Silva (`9dot5`)
 - **Review by:** 2027-03-21
-- **Related:** ADR-0001, ADR-0008, ADR-0010, ADR-0025, ADR-0033, ADR-0042, ADR-0044, ADR-0047 (Proposed, pull request 24), [ansible/README.md](../ansible/README.md), [roadmap/PHASE_08_AGENTS.md](../roadmap/PHASE_08_AGENTS.md), [governance/ROI_MATRIX.md](../governance/ROI_MATRIX.md)
+- **Related:** ADR-0001, ADR-0008, ADR-0010, ADR-0025, ADR-0033, ADR-0042, ADR-0044, ADR-0047 (Proposed, pull request 24), [ansible/README.md](../ansible/README.md), [roadmap/PHASE_08_AGENTS.md](../roadmap/PHASE_08_AGENTS.md), [governance/ROI_MATRIX.md](../governance/ROI_MATRIX.md), [security/THREAT_MODEL.md](../security/THREAT_MODEL.md) (T-17), [RISK_REGISTER.md](../RISK_REGISTER.md) (R-48)
 
 ## Context
 
@@ -44,21 +44,24 @@ We will:
    repository. The bootstrap script receives the path of the manifest and the folders the role may write under.
    Neither is stored here.
 3. **Support two kinds of entry.** A whole file has one source and several destinations: the same rules go to the
-   file each tool loads. An edit replaces an exact old text with a new text, with an expected count, in a document
-   that stays hand-edited.
+   file each tool loads, written exactly as the source. An edit replaces an exact old text with a new text, with
+   an expected count, in a document that stays hand-edited, and keeps that document's line endings.
 4. **Fail closed, all or nothing.** The module reads and checks every entry before it writes. It refuses the whole
-   manifest when an edit finds neither its old nor its new text, when a path is outside the named folders or is not
-   a `.md` file, or when a file to change has mixed line endings. An edit that is already applied changes nothing.
-   The content is never templated.
-5. **Give the run the least access.** A run of this role alone gets no Podman socket, no monitoring network and no
-   secrets folder. Only the named folders are mounted. With `-Check` they are read-only and the run prints the
-   diff.
+   manifest when an edit finds neither its old nor its new text, or fewer copies of the new text than expected;
+   when the changes of one entry undo each other; when a key is written twice; when a path is outside the named
+   folders, is not a `.md` file or is in the manifest's own folder; or when a file to change has mixed line
+   endings. An edit that is already applied changes nothing. The content is never templated.
+5. **Give the run the least access.** The role runs on its own, in two containers. The first has the network and
+   no folder of the host, and only clones the branch. The second runs the play with the named folders mounted and
+   no network, so nothing that a branch runs can send their content anywhere. Neither has the Podman socket, the
+   monitoring network or the secrets folder. With `-Check` the folders are read-only and the run prints the diff.
 6. **Back up instead of revert.** The content does not come from this repository, so reverting a commit here does
    not restore a document. Before each change the role copies the original to a restricted folder on the host. The
    README states the rollback (ADR-0025 decision 7).
 7. **Check freely, apply on the owner's word.** An agent session may run the role with `-Check`, also from a
-   branch (ADR-0025 decision 6). An apply reads `main`. The owner starts it, or an agent session does when the
-   owner asks for it in that session. The first run on a host follows ADR-0025 decision 8.
+   branch (ADR-0025 decision 6). A check runs the code of the branch it names, and decision 5 keeps that code
+   without network and without anything to write to. An apply reads `main`. The owner starts it, or an agent
+   session does when the owner asks for it in that session. The first run on a host follows ADR-0025 decision 8.
 8. **Leave the choice of tools to the owner.** The manifest lists which tools get a copy. Writing a tool's
    instruction file does not register that tool (ADR-0042 decision 2).
 9. **Change files of other repositories through their own pull requests.** The role changes such a file in its
@@ -93,9 +96,10 @@ the host.
     files that every agent loads as instructions (prompt injection, OWASP LLM01). Mitigation: `.md` files only,
     named folders only, the diff of a check run before each apply, the owner starts the apply, and the knowledge
     base moves into a private repository with review (ADR-0047 decision 1).
-  - **The runner gets write access to the named folders**, which include parts of the user profile. Mitigation:
-    this is less than the monitoring and aigw runs hold, which have the Podman socket; the image, `ansible-core`
-    and the collection are pinned; a check run is read-only.
+  - **The runner gets access to the named folders**, which include parts of the user profile: read access in a
+    check, write access in an apply. Mitigation: the play container has no network and no Podman socket, which
+    is less than the monitoring and aigw runs hold; the image, `ansible-core` and the collection are pinned; an
+    apply reads `main`.
   - **Rollback is by backup, not by revert.** Mitigation: decision 6. The backups folder is restricted to the
     account that runs the script, SYSTEM and Administrators.
   - **One stale edit blocks its whole manifest.** Mitigation: decision 9 keeps volatile targets in a manifest of
@@ -106,7 +110,7 @@ the host.
   - First apply on PC Alentejo, after merge. Not done: on 2026-12-21 the Podman machine did not answer, so the
     role has run in CI only. The manifest was checked against the host's files with the module's planning code,
     outside Ansible.
-  - Record the new risks in RISK_REGISTER.md and the threat in THREAT_MODEL.md when the owner decides on this ADR.
+  - Review T-17 and R-48, drafted with this ADR, in the security review.
   - Add the backups folder to the retention rules of BACKUP_STRATEGY.md.
   - Run the check on a schedule and report drift, with the scheduled runs that ADR-0025 leaves open.
   - Give Legion the same role once it has a runner.
@@ -114,14 +118,16 @@ the host.
 ## Security and compliance notes
 
 - **Security review trigger:** yes ([SECURITY_GOVERNANCE.md](../governance/SECURITY_GOVERNANCE.md)): a component
-  with write access to folders of the user profile. This ADR and the role are drafted for that review.
+  with write access to folders of the user profile. Drafted for that review: T-17 in
+  [THREAT_MODEL.md](../security/THREAT_MODEL.md) and R-48 in [RISK_REGISTER.md](../RISK_REGISTER.md).
 - **Trust boundaries.** TB-1 (repository to host) is unchanged in kind: the role's code comes from `main`. There
   is one new flow inside the host, from the knowledge base to the agent instruction files.
 - **Data classes.** Public in this repository: the role, its tests and placeholder paths. Internal on the host:
   the manifest, the source texts and the backups. The role handles no secrets: it writes Markdown files only. With
   `--diff`, document text is printed on the console of the person who runs it. CI never sees the manifest.
-- **Controls.** Literal replacement only, with no templating and no regular expressions from the manifest. Paths
-  must be absolute Windows paths without `..`. A whole drive cannot be a root. Every write is read back and
-  compared.
-- **Threats.** Tampering with the manifest or a source text (see Consequences). Tampering with `main` (T-09,
-  ADR-0025) now also reaches the documentation folders.
+- **Controls.** The play container has no network. Literal replacement only, with no templating and no regular
+  expressions from the manifest. Paths must be absolute Windows paths without `..`. A whole drive cannot be a
+  root. Every write is read back and compared.
+- **Threats.** T-17: tampering with the manifest or a source text, and code of a checked branch reading private
+  documents (see Consequences and decision 5). Tampering with `main` (T-09, ADR-0025) now also reaches the
+  documentation folders.

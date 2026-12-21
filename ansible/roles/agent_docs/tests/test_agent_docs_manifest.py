@@ -351,6 +351,49 @@ class PlanTest(unittest.TestCase):
         with self.assertRaisesRegex(m.ManifestError, 'is inside the manifest folder'):
             m.plan(manifest, self.roots, self.mnt)
 
+    def test_merge_key_shares_count_between_changes(self):
+        _write(self.doc('docs', 'merge.md'), b'x y x y\n')
+        docs = self.plan('version: 1\nedits:\n  - paths:\n      - ' + self.win('docs', 'merge.md') + '\n'
+                         '    changes:\n'
+                         '      - &base\n'
+                         '        find: x\n'
+                         '        replace: X\n'
+                         '        count: 2\n'
+                         '      - <<: *base\n'
+                         '        find: y\n'
+                         '        replace: Y\n')
+        self.assertEqual(docs[0]['status'], 'changed')
+        self.assertEqual(docs[0]['changes'], 2)
+        self.assertEqual(docs[0]['after'], b'X Y X Y\n')
+
+    def test_merge_key_does_not_allow_a_repeated_explicit_key(self):
+        _write(self.doc('docs', 'merge2.md'), b'x y\n')
+        with self.assertRaisesRegex(m.ManifestError, "manifest has the key 'find' twice"):
+            self.plan('version: 1\nedits:\n  - paths:\n      - ' + self.win('docs', 'merge2.md') + '\n'
+                      '    changes:\n'
+                      '      - &base\n'
+                      '        find: x\n'
+                      '        replace: X\n'
+                      '      - <<: *base\n'
+                      '        find: y\n'
+                      '        find: z\n'
+                      '        replace: Y\n')
+
+
+class ReserveRunDirTest(unittest.TestCase):
+    def test_same_stamp_gets_a_new_folder_and_keeps_the_first_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stamp = '20260101T000000Z'
+            first = m._reserve_run_dir(tmp, stamp)
+            with open(os.path.join(first, 'changes.txt'), 'wb') as f:
+                f.write(b'changed\tC:\\Users\\tester\\a.md\n')
+            second = m._reserve_run_dir(tmp, stamp)
+            self.assertNotEqual(first, second)
+            self.assertTrue(os.path.isdir(first))
+            self.assertTrue(os.path.isdir(second))
+            self.assertTrue(second.endswith(stamp + '-1'))
+            self.assertEqual(_read(os.path.join(first, 'changes.txt')), b'changed\tC:\\Users\\tester\\a.md\n')
+
 
 if __name__ == '__main__':
     unittest.main()

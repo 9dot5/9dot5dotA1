@@ -19,7 +19,7 @@ those folders read-only and prints the diff.
 The first run is a break-glass session under ADR-0033: record it in the access register.
 
 .PARAMETER Branch
-Branch to apply. Default: main.
+Branch to apply. Default: main. For the agent_docs role another branch is accepted only with -Check.
 
 .PARAMETER Rebuild
 Rebuild the runner image even if it exists.
@@ -83,6 +83,9 @@ if (($Tags -contains 'agent_docs') -and $podmanRoles.Count -gt 0) {
     throw 'Run the agent_docs role on its own: it runs without the network and without the Podman socket, which the other roles need.'
 }
 if ($Check -and -not ($Tags -contains 'agent_docs')) { throw '-Check is supported for the agent_docs role only.' }
+if (($Tags -contains 'agent_docs') -and -not $Check -and $Branch -ne 'main') {
+    throw 'An agent_docs apply reads main (ADR-0048 decision 7). Use -Check to preview another branch.'
+}
 
 if (-not (Get-Command podman -ErrorAction SilentlyContinue)) { throw 'podman is not installed.' }
 & podman info --format '{{.Host.Arch}}' | Out-Null

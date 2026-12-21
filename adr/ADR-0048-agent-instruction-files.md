@@ -60,8 +60,9 @@ We will:
    README states the rollback (ADR-0025 decision 7).
 7. **Check freely, apply on the owner's word.** An agent session may run the role with `-Check`, also from a
    branch (ADR-0025 decision 6). A check runs the code of the branch it names, and decision 5 keeps that code
-   without network and without anything to write to. An apply reads `main`. The owner starts it, or an agent
-   session does when the owner asks for it in that session. The first run on a host follows ADR-0025 decision 8.
+   without network and without anything to write to. An apply reads `main`: without `-Check` the script refuses
+   another branch. The owner starts it, or an agent session does when the owner asks for it in that session. The
+   first run on a host follows ADR-0025 decision 8.
 8. **Leave the choice of tools to the owner.** The manifest lists which tools get a copy. Writing a tool's
    instruction file does not register that tool (ADR-0042 decision 2).
 9. **Change files of other repositories through their own pull requests.** The role changes such a file in its

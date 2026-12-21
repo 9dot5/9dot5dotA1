@@ -396,6 +396,8 @@ def _load_manifest(text):
             if isinstance(node, yaml.MappingNode):
                 seen = set()
                 for key_node, _ in node.value:
+                    if key_node.tag == 'tag:yaml.org,2002:merge':
+                        continue
                     key = self.construct_object(key_node, deep=True)
                     try:
                         hash(key)
@@ -437,6 +439,18 @@ def _write_file(runner, after):
         return f.read() == after
 
 
+def _reserve_run_dir(backup_dir, stamp):
+    os.makedirs(backup_dir, exist_ok=True)
+    for n in range(100):
+        candidate = os.path.join(backup_dir, stamp if n == 0 else f'{stamp}-{n}')
+        try:
+            os.mkdir(candidate)
+        except FileExistsError:
+            continue
+        return candidate
+    raise OSError(f'no free backup folder for {stamp} in {backup_dir}')
+
+
 def _backup(runner, path, run_dir):
     segments = path[3:].split('\\')
     target = os.path.join(run_dir, path[0].lower(), *segments)
@@ -473,9 +487,8 @@ def main():
 
     if changed_docs and not module.check_mode and module.params['backup_dir']:
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-        run_dir = os.path.join(module.params['backup_dir'], stamp)
         try:
-            os.makedirs(run_dir, exist_ok=True)
+            run_dir = _reserve_run_dir(module.params['backup_dir'], stamp)
             with open(os.path.join(run_dir, 'changes.txt'), 'wb') as f:
                 for d in changed_docs:
                     f.write(f"{d['status']}\t{d['path']}\n".encode('utf-8'))

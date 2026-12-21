@@ -91,7 +91,7 @@ powershell -ExecutionPolicy Bypass -File ansible\bootstrap\run-ansible-pull.ps1 
 
 Name the narrowest folders that hold the targets: the runner can write only under them, and with `-Check` it cannot write at all.
 
-To check a branch before it is merged, add `-Branch <branch>` (ADR-0025 decision 6).
+To check a branch before it is merged, add `-Branch <branch>` (ADR-0025 decision 6). An apply reads `main`: without `-Check` the script refuses another branch (ADR-0048 decision 7).
 
 **Rollback.** Reverting a commit in this repository does not restore a document, because the content comes from the manifest. Before each change, the role copies the original to `C:\ProgramData\9dot5dotA1\agent-docs\backups\<UTC time>\` and writes a `changes.txt` list of the created and changed files in the same folder. A created file has no original, so it appears only in the list. To roll back, copy the originals back from that folder, or use git for files tracked in another repository. ADR-0025 decision 7 asks roles that cannot be reverted by a commit to say so; this one cannot.
 

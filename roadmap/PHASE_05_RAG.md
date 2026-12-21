@@ -2,7 +2,7 @@
 
 **Owner:** Rui Silva (`9dot5`) · **Review by:** 2027-01-25
 
-**Status:** Proposed · **Duration:** to be sized · **Related:** ADR-0008
+**Status:** Proposed · **Duration:** to be sized · **Related:** ADR-0008, [ADR-0047](../adr/ADR-0047-kb-retrieval-for-local-agents.md) (Proposed design for the machine knowledge base)
 
 ## Objective
 

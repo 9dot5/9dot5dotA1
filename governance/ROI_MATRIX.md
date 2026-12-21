@@ -40,6 +40,7 @@ and no criterion below 2 without a recorded mitigation.
 | Local AI models | 05 | 3 | 3 | 1 | 3 | 4 | 5 | 2.86 (below threshold) | To evaluate; cost 1 needs a recorded mitigation. Mitigation proposed in ADR-0045: owned GPU host, capacity measured 2026-11-08; re-score at the Phase 04 gate | ADR-0007 |
 | AI model gateway (aigw) over the local GPU and opt-in hosted APIs | 04 | 4 | 4 | 4 | 3 | 5 | 5 | 4.00 (estimate) | Accepted 2026-11-08; prototype running, Ansible role to follow | ADR-0045 (Accepted) |
 | Vector store / RAG | 05 | 3 | 2 | 2 | 3 | 4 | 4 | 2.86 (below threshold) | To evaluate | ADR-0008 |
+| KB retrieval: pgvector on the existing host, aigw `embed`, read-only MCP | 05 | 4 | 4 | 4 | 3 | 5 | 5 | 4.00 (estimate) | Proposed; cost lowered by reusing PostgreSQL and the local GPU behind aigw; measure at the Phase 05 gate | ADR-0047 (Proposed) |
 | Agents: Claude Code in-repo | 00 | 5 | 5 | 2 | 2 | 4 | 5 | 3.57 (estimate) | Adopted on Proposed ADR | ADR-0011 (Proposed) |
 | Reverse proxy (candidate: Caddy) | 04 | 4 | 3 | 4 | 3 | 5 | 3 | 3.71 (estimate) | Candidate; confirm in Phase 04 | ADR-0013 (Proposed) |
 | Secret manager (candidate: OpenBao) | 04 | 4 | 3 | 3 | 4 | 3 | 4 | 3.50 (estimate) | Candidate; confirm in Phase 04 | ADR-0014 (Proposed) |

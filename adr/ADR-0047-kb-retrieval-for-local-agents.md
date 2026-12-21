@@ -19,8 +19,7 @@
   aliases `chat` and `reason` (`qwen3:8b`, 16k context).
 - ADR-0008 makes Markdown in git the canonical store and defers retrieval to phase 05. Phase 05 allows ingestion from git
   only, excludes restricted documents and requires citations and an evaluation set.
-- Fact found while preparing this ADR: some owner files hold personal data or credentials (a savings-account guide, a
-  secrets note in a course repository, `.env` files). They must never reach an index.
+- Some files on the host hold personal data or credentials. They must never reach an index.
 
 ## Decision
 
@@ -72,7 +71,6 @@ ROI scores are estimates.
 
 ## Security and compliance notes
 
-- Data classes: internal engineering notes. Personal and credential material is excluded by decision 7; the KB already
-  keeps only pointers to personal documents.
+- Data classes: internal engineering notes. Personal and credential material is excluded by decision 7.
 - Trust boundaries: the index and the MCP server listen on loopback only; aigw keeps its own per-app keys (ADR-0045).
 - The public repository holds this ADR only; the KB repository is private (ADR-0025 rule 5).

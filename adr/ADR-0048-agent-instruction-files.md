@@ -31,7 +31,8 @@ Facts from that review:
   repository is public, and these documents hold the account name, host paths and working details (ADR-0025
   decision 5).
 - Measured on PC Alentejo: Windows folders reach the runner container through a 9p mount. It refuses permission
-  changes, and it mounts folders only, not single files.
+  changes, and it mounts folders only, not single files. Plain writes in place and new files work. Ansible's own
+  `copy` and `replace` fail on it unless `unsafe_writes` is set.
 
 ## Decision
 
@@ -80,7 +81,7 @@ We will:
 | B: Edit each file by hand (today) | Nothing to build | It is how five tools came to load different rules or none; drift is invisible | Rejected |
 | C: One shared file, with each tool's file pointing to it | No copies | Not every tool follows an import. Symbolic links need a privilege the account does not have (assumption: Developer Mode is off). Hard links break silently when a tool rewrites the file | Not scored |
 | D: Keep the content in this repository | The simplest role | The repository is public; the texts hold the account name, host paths and working details (ADR-0025 decision 5) | Rejected |
-| E: Built-in modules (`copy`, `replace`) instead of a module of our own | No code to own | `copy` sets permissions, which the mount refuses (its behaviour on the mount was not tested). `replace` works with regular expressions and templated values, and cannot tell an applied edit from a missing anchor | Not scored |
+| E: Built-in modules (`copy`, `replace`) instead of a module of our own | No code to own | Measured on the mount on 2026-12-21, in the runner image: `copy` and `replace` fail without `unsafe_writes`; with it, `copy` reports a failure when it creates a file, `replace` turned a CRLF file into LF, and `backup: true` fails. `replace` also works with regular expressions and templated values, and cannot tell an applied edit from a missing anchor | Not scored |
 
 Score for A is an estimate. Values: value 4, frequency 4, cost 5, risk 3, reversibility 4, learning 3. Weighted
 sum: 12 + 8 + 15 + 9 + 8 + 3 = 55, divided by 14 = 3.93. Nothing is measured yet: the role has not been applied on
@@ -108,9 +109,9 @@ the host.
   - **A copy edited in place is overwritten** by the next apply. Mitigation: the source text says so in its first
     lines, and the original goes to the backups folder.
 - Follow-up tasks (no Jira keys yet):
-  - First apply on PC Alentejo, after merge. Not done: on 2026-12-21 the Podman machine did not answer, so the
-    role has run in CI only. The manifest was checked against the host's files with the module's planning code,
-    outside Ansible.
+  - First apply on PC Alentejo, after merge. Not done: the Podman machine stopped answering on 2026-12-21, after
+    the measurements above and before the role was written, so the role itself has run in CI only. The manifest
+    was checked against the host's files with the module's planning code, outside Ansible.
   - Review T-17 and R-48, drafted with this ADR, in the security review.
   - Add the backups folder to the retention rules of BACKUP_STRATEGY.md.
   - Run the check on a schedule and report drift, with the scheduled runs that ADR-0025 leaves open.

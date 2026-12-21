@@ -1,0 +1,26 @@
+---
+# Agent documents on PC Alentejo (ADR-0048). The module reads the manifest itself and checks everything
+# before it writes, so a refused manifest changes no file. Check mode writes nothing and returns the diff.
+
+- name: Stop if the manifest or the roots are not set
+  ansible.builtin.assert:
+    that:
+      - agent_docs_manifest | length > 0
+      - agent_docs_roots | length > 0
+    fail_msg: "Set agent_docs_manifest and agent_docs_roots (see roles/agent_docs/defaults/main.yml)."
+    quiet: true
+
+- name: Apply the manifest
+  agent_docs_manifest:
+    manifest: "{{ agent_docs_manifest }}"
+    roots: "{{ agent_docs_roots.split(',') if agent_docs_roots is string else agent_docs_roots }}"
+    mount_prefix: "{{ agent_docs_mount_prefix }}"
+    backup_dir: "{{ agent_docs_backup_dir | default(omit, true) }}"
+  register: agent_docs_result
+
+- name: Report each document
+  ansible.builtin.debug:
+    msg: "{{ item.status }}: {{ item.path }}"
+  loop: "{{ agent_docs_result.documents }}"
+  loop_control:
+    label: "{{ item.path }}"

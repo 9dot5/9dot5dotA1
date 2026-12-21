@@ -45,6 +45,7 @@ and no criterion below 2 without a recorded mitigation.
 | Secret manager (candidate: OpenBao) | 04 | 4 | 3 | 3 | 4 | 3 | 4 | 3.50 (estimate) | Candidate; confirm in Phase 04 | ADR-0014 (Proposed) |
 | Portal hosting (control-plane candidate) | 03 | 4 | 4 | 3 | 3 | 4 | 3 | 3.50 (estimate) | Provisional until measured | ADR-0015 (Proposed) |
 | Automation: scheduled scripts in Git | 06 | 3 | 4 | 5 | 4 | 5 | 2 | 4.00 (estimate) | Start here; re-score with Phase 06 inventory | ADR-0016 (Proposed) |
+| Agent instruction files and machine documentation: Ansible role, private manifest | 08 | 4 | 4 | 5 | 3 | 4 | 3 | 3.93 (estimate) | Proposed; role and tests written, not applied on a host yet; re-score after the first apply | ADR-0048 (Proposed) |
 
 Scores are the weighted sum from the Scoring table, rounded to two decimals. Rows marked
 "estimate" use values that are not measured; they are replaced by measurements in the phase

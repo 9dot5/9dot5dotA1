@@ -66,6 +66,7 @@
 | R-45 | Client code is sent to a hosted model provider before the data-handling rules exist | ADR-0043: the hosted review sends the diff to a provider; ADR-0021 (hosted-AI data handling) is not written. Client code is Confidential | 3 | 4 | 12 | High | Avoid | No client repository is connected until ADR-0021 is Accepted (ADR-0043 Consequences) | Open |
 | R-46 | The automatic-merge gate is bypassed by someone who can push an `agent/*` branch | ADR-0043 decision 4: the head-branch name `agent/*` is one of the conditions; "opened by the `agent` workflow" is checked by the gate, not enforced by GitHub | 2 | 3 | 6 | Medium | Reduce | Branch protection on `main` of every repository (owner, ADR-0033); the deny list; the owner reviews `integration` before promotion | Open |
 | R-47 | The unattended 24/7 loop stops or runs away on a single host | ADR-0043 decision 7: one runner host (`host-ops-01`, one GPU), boot tasks not yet applied (B-34 organisation open) | 3 | 2 | 6 | Medium | Reduce | Concurrency limits in the dispatcher; the owner applies and verifies decision 7 after a reboot; work resumes from the queue labels | Open |
+| R-48 | Agent instruction files on `host-ops-01` carry hostile or wrong text to every agent tool, or private documents leak through the role that applies them | ADR-0048: a private manifest decides text that each tool loads as instructions (T-17, T-03), and the runner mounts folders of the user profile. The manifest is outside git until ADR-0047 decision 1 is done. The role has not run on the host yet | 2 | 4 | 8 | Medium | Reduce | `.md` files only and named folders only; the play container has no network; check mode is read-only; the owner starts each apply; originals are backed up. To do: knowledge base in a private repository with review (ADR-0047) | Open |
 
 ## 3. Summary
 
@@ -73,7 +74,7 @@
 |---|---|---|
 | Critical | 1 | R-01 |
 | High | 18 | R-02, R-04, R-05, R-06, R-08, R-10, R-13, R-14, R-21, R-25, R-27, R-28, R-29, R-31, R-35, R-36, R-39, R-45 |
-| Medium | 26 | R-03, R-07, R-09, R-11, R-12, R-15, R-16, R-17, R-18, R-19, R-20, R-22, R-23, R-24, R-26, R-30, R-32, R-33, R-34, R-40, R-41, R-42, R-43, R-44, R-46, R-47 |
+| Medium | 27 | R-03, R-07, R-09, R-11, R-12, R-15, R-16, R-17, R-18, R-19, R-20, R-22, R-23, R-24, R-26, R-30, R-32, R-33, R-34, R-40, R-41, R-42, R-43, R-44, R-46, R-47, R-48 |
 | Low | 0 | — |
 
 Scores are estimates. The first-week items in [PRIORITY_MATRIX.md](PRIORITY_MATRIX.md) reduce R-01, R-04, R-05 and part of R-06. R-21 needs an owner decision, not more work.
@@ -101,3 +102,4 @@ Scores are estimates. The first-week items in [PRIORITY_MATRIX.md](PRIORITY_MATR
 | 2026-10-31 | R-39 added (rootless Podman kills the WSL2 VM on `host-ops-01`, found during the ADR-0035 bootstrap) | Devin session. Owner to review |
 | 2026-11-08 | R-40, R-41 and R-42 added for the AI model gateway (ADR-0045) | Claude Code session on PC Alentejo, no `AGENT_ID` (R-01), on owner instruction |
 | 2026-11-12 | R-43 to R-47 added for the agent work queue (ADR-0043), found by the review of PR #14 (ADR-0037 check 1) | Claude Code session on PC Alentejo, no `AGENT_ID` (R-01), on owner instruction |
+| 2026-12-21 | R-48 added for the agent instruction files role (ADR-0048, T-17), after the review of PR #25 | Devin session on PC Alentejo. Owner to review |

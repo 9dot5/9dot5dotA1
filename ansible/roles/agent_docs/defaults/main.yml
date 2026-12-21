@@ -1,0 +1,17 @@
+---
+# Agent instruction files and machine documentation (ADR-0048). The content comes from a private manifest
+# kept outside this repository, which is public: the manifest and the folders hold the owner's account
+# name. The role reads the manifest as the runner sees it, and never templates its content.
+
+# Required, with no default: runner path of the private manifest (see README, "What the agent_docs role does").
+agent_docs_manifest: ""
+
+# Required: folders the role may write under, as the runner sees them. A comma-separated string or a list.
+# Paths with spaces or commas cannot be passed this way; the bootstrap script refuses them.
+agent_docs_roots: ""
+
+# Where the Windows drive letters are mounted in the runner.
+agent_docs_mount_prefix: /mnt
+
+# Optional: runner folder where each original is copied before it is changed. Empty means no backup.
+agent_docs_backup_dir: ""

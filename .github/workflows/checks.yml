@@ -52,3 +52,9 @@ jobs:
       - name: ansible-lint
         working-directory: ansible
         run: ansible-lint
+      - name: agent_docs unit tests
+        working-directory: ansible/roles/agent_docs
+        run: python -m unittest discover -s tests -v
+      - name: agent_docs role test (check mode, apply, idempotence, refusals)
+        working-directory: ansible
+        run: ansible-playbook roles/agent_docs/tests/test.yml

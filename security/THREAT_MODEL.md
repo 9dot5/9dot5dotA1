@@ -38,6 +38,7 @@ See architecture/CONTEXT.md §Trust boundaries. Threats below are mapped to thos
 | T-14 | Reverse proxy misconfiguration exposes an admin interface (Elevation) | Edge | M | H | Reduce | No admin port on the public address; configuration in Git; review per service (ADR-0013) |
 | T-15 | Identity provider outage or compromise blocks or grants access (Spoofing, DoS) | Edge | M | H | Reduce | MFA for administrators; offline recovery path; tested restore (ADR-0012) |
 | T-16 | Automation script runs a consequential action without approval (Tampering) | Automation | M | H | Reduce | Classification read-only / reversible / consequential; approval record before run (ADR-0016, ADR-0010) |
+| T-17 | The manifest or a source text of the agent instruction files is tampered with, so that every agent tool on the host loads hostile instructions; or code run by the role reads private documents of the user profile (Tampering, Information disclosure) | Host: knowledge base → agent instruction files | M | H | Reduce | Drafted with ADR-0048 (Proposed), for review: `.md` files only and named folders only; the play container has no network; check mode mounts the folders read-only; diff before each apply; the owner starts the apply; knowledge base under review in a private repository (ADR-0047) |
 
 ## Review
 

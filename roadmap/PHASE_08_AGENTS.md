@@ -21,6 +21,7 @@ defined in MCP_STRATEGY.md.
 - [ ] Audit sink on PC Alentejo (Elasticsearch, ADR-0035, Accepted), so that agent sessions can start
 - [ ] Work queue for the agent dev loop, bounded automatic merge into integration branches, one repository per client ([ADR-0043](../adr/ADR-0043-agent-work-queue.md), Proposed)
 - [ ] PC Alentejo commits on the same terms as Legion, with tool and host trailers, until per-host agent identities are active ([ADR-0044](../adr/ADR-0044-pc-alentejo-commit-host.md), Accepted 2026-11-08)
+- [ ] Agent instruction files and machine documentation applied by an Ansible role from a private manifest, so that every tool on a host loads the same rules ([ADR-0048](../adr/ADR-0048-agent-instruction-files.md), Proposed)
 
 ## Exit criteria
 
